@@ -1,7 +1,6 @@
 package com.ocauaatdev.contacomigo.service;
 
 import com.ocauaatdev.contacomigo.ai.AiMessageAnalyzer;
-import com.ocauaatdev.contacomigo.ai.GeminiMessageAnalyzer;
 import com.ocauaatdev.contacomigo.dto.AiMessageAnalysisDTO;
 import com.ocauaatdev.contacomigo.dto.message.MessageInteractionDTO;
 import com.ocauaatdev.contacomigo.dto.message.ResponseMessageDTO;
@@ -20,7 +19,6 @@ import com.ocauaatdev.contacomigo.util.TransactionFilter;
 import com.ocauaatdev.contacomigo.util.TransactionParser;
 import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.cglib.core.Local;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -33,7 +31,6 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 
-import static com.ocauaatdev.contacomigo.entity.MessageIntent.*;
 
 @Service
 public class MessageService {
@@ -67,7 +64,7 @@ public class MessageService {
                     "extrato de 16/10/2026\n\n" +
                     "Datas aceitas: hoje, ontem, semana passada, mês passado ou uma data exata (ex.: 16/10/2026).";
 
-    @Transactional
+//    @Transactional
     public MessageInteractionDTO sendMessage(UUID conversationId, SendMessageDTO dto) {
 
         Conversation conversation = conversationRepository.findById(conversationId)
@@ -315,7 +312,7 @@ public class MessageService {
         List<ResponseTransactionDTO> transactions = transactionService.getAll(filter);
 
         String responseText = transactions.isEmpty()
-                ? "Você não tem transações nos últimos 30 dias."
+                ? "Você não tem transações a serem exibidas."
                 : String.format("Aqui está seu extrato: (%d transações):",
                 transactions.size());
 

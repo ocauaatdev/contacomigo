@@ -16,12 +16,12 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 import java.util.stream.Collectors;
 
 @ControllerAdvice
-public class RestExceptionHandler extends ResponseEntityExceptionHandler {
+public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
     private ResponseEntity<RestErrorMessage> businessErrorHandler(BusinessException exception){
-        RestErrorMessage threatResponse = new RestErrorMessage(HttpStatus.BAD_REQUEST, exception.getMessage());
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(threatResponse);
+        RestErrorMessage threatResponse = new RestErrorMessage(HttpStatus.UNPROCESSABLE_CONTENT, exception.getMessage());
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).body(threatResponse);
     }
 
     @ExceptionHandler(DataAlreadyExistsException.class)

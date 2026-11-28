@@ -44,6 +44,10 @@ public class TransactionService {
 
     public ResponseTransactionDTO registerTransaction(NewTransactionDTO dto){
 
+        if (dto.amount().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException("Transaction amount must be positive.");
+        }
+
         Transaction transaction = new Transaction();
         transaction.setDescription(dto.description());
         transaction.setAmount(dto.amount());
