@@ -65,4 +65,17 @@ public class TransactionController {
         return ResponseEntity.noContent().build();
     }
 
+    @GetMapping("/balance")
+    public ResponseEntity<Object> getTotalBalance(){
+        var result = service.getTotalBalance();
+        return ResponseEntity.ok(result);
+    }
+
+    @GetMapping("/balance/period")
+    public ResponseEntity<Object> getPeriodBalance(@RequestParam LocalDate startDate,
+                                                   @RequestParam LocalDate endDate) {
+        TransactionFilter filter = new TransactionFilter(startDate, endDate, null, null, null);
+        var result = service.getPeriodBalance(filter);
+        return ResponseEntity.ok(result);
+    }
 }

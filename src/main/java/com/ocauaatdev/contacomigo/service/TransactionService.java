@@ -1,11 +1,13 @@
 package com.ocauaatdev.contacomigo.service;
 
+import com.ocauaatdev.contacomigo.dto.transaction.BalanceDTO;
 import com.ocauaatdev.contacomigo.dto.transaction.NewTransactionDTO;
 import com.ocauaatdev.contacomigo.dto.transaction.ResponseTransactionDTO;
 import com.ocauaatdev.contacomigo.dto.transaction.UpdateTransactionDTO;
 import com.ocauaatdev.contacomigo.entity.Conversation;
 import com.ocauaatdev.contacomigo.entity.Transaction;
 import com.ocauaatdev.contacomigo.entity.User;
+import com.ocauaatdev.contacomigo.exception.BusinessException;
 import com.ocauaatdev.contacomigo.exception.ForbiddenException;
 import com.ocauaatdev.contacomigo.exception.ResourceNotFoundException;
 import com.ocauaatdev.contacomigo.repository.ConversationRepository;
@@ -19,6 +21,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -107,6 +110,32 @@ public class TransactionService {
         return repository.findAll(spec, sort).stream()
                 .map(ResponseTransactionDTO::new) //É o equivalente compacto de .map(t -> new ResponseTransactionDTO(t))
                 .toList();
+    }
+
+    // Este método calcula o saldo total do usuário autenticado
+    public BalanceDTO getTotalBalance(){
+        User authenticated = securityUtils.getAuthenticatedUser();
+        BigDecimal balance = repository.getTotalBalance(authenticated.getId());
+        return new BalanceDTO(balance);
+    }
+
+    // Este método calcula o saldo total de um período específico, incluindo receita, despesa e saldo líquido.
+    public BalanceDTO.PeriodBalanceDTO getPeriodBalance(TransactionFilter filter) {
+        User authenticated = securityUtils.getAuthenticatedUser();
+
+        if (filter.startDate() == null || filter.endDate() == null) {
+            throw new BusinessException("Start date and end date must be provided for period balance calculation.");
+        } else if (filter.startDate().isAfter(filter.endDate())) {
+            throw new BusinessException("Start date cannot be after end date.");
+        }
+
+        List<Object[]> totals = repository.getPeriodTotals(authenticated.getId(), filter.startDate(), filter.endDate());
+
+        BigDecimal totalIncome = (BigDecimal) totals.get(0)[0];
+        BigDecimal totalExpense = (BigDecimal) totals.get(0)[1];
+        BigDecimal balance = totalIncome.subtract(totalExpense);
+
+        return new BalanceDTO.PeriodBalanceDTO(totalIncome, totalExpense, balance, filter.startDate(), filter.endDate());
     }
 
     private void validateOwnership(Transaction transaction) {
