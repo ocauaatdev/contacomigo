@@ -30,7 +30,7 @@ public class GeminiMessageAnalyzer implements AiMessageAnalyzer {
           conversas que não pedem nem registro nem extrato).
 
         --- Se intent for "REGISTER_TRANSACTION", preencha também: ---
-        - amount: valor numérico (só o número, sem "R$" ou "reais")
+        - amount: valor numérico, nunca null, zero ou negativo (só o número, sem "R$" ou "reais")
         - description: descrição curta e objetiva (ex: "Uber para o trabalho")
         - type: "EXPENSE" (gasto) ou "INCOME" (ganho)
         - category: EXATAMENTE uma destas:

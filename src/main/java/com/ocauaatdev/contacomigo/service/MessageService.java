@@ -1,5 +1,6 @@
 package com.ocauaatdev.contacomigo.service;
 
+import com.ocauaatdev.contacomigo.ai.AiMessageAnalyzer;
 import com.ocauaatdev.contacomigo.ai.GeminiMessageAnalyzer;
 import com.ocauaatdev.contacomigo.dto.AiMessageAnalysisDTO;
 import com.ocauaatdev.contacomigo.dto.message.MessageInteractionDTO;
@@ -50,7 +51,21 @@ public class MessageService {
     private SecurityUtils securityUtils;
 
     @Autowired
-    private GeminiMessageAnalyzer aiAnalyzer;
+    private AiMessageAnalyzer aiAnalyzer;
+
+    private static final String USAGE_EXAMPLES =
+            "\n\nPara registrar, comece com 'gastei' ou 'ganhei', depois o valor e a descrição. Exemplos:\n" +
+                    "gastei 300 reais com uber via pix\n" +
+                    "ganhei 1500 de salário hoje\n" +
+                    "gastei 45 no mercado ontem no débito\n" +
+                    "gastei 80 com internet 16/10/2026\n\n" +
+                    "Para ver o extrato, você pode filtrar por tipo, categoria, pagamento e período:\n" +
+                    "ver meu extrato\n" +
+                    "gastos com transporte do mês passado\n" +
+                    "ganhos da semana passada\n" +
+                    "meus gastos de ontem no pix\n" +
+                    "extrato de 16/10/2026\n\n" +
+                    "Datas aceitas: hoje, ontem, semana passada, mês passado ou uma data exata (ex.: 16/10/2026).";
 
     @Transactional
     public MessageInteractionDTO sendMessage(UUID conversationId, SendMessageDTO dto) {
@@ -65,7 +80,13 @@ public class MessageService {
         userMessage = messageRepository.saveAndFlush(userMessage); // Salva e atualiza o objeto com o ID gerado
 
         // 3. Analisa a mensagem do usuário usando a IA para determinar a intenção e extrair informações relevantes
-        AiMessageAnalysisDTO aiAnalysisDTO = aiAnalyzer.analyze(dto.content()).orElse(null);
+        Optional<AiMessageAnalysisDTO> aiResult = aiAnalyzer.analyze(dto.content());
+        boolean aiFailed = aiResult.isEmpty();   // se ocorre algum erro na chamada da API da IA, true = a IA falhou tecnicamente
+
+        // Só usa o RegEx se a IA falhou. Se a IA respondeu UNKNOWN, isso é uma resposta válida: não passa por aqui.
+        AiMessageAnalysisDTO aiAnalysisDTO = aiFailed
+                ? analyzeWithFallback(dto.content())
+                : aiResult.get();
 
         // 4. Converte o intent retornado pela IA (que vem como String) para o enum MessageIntent, usando o método parseIntent
         MessageIntent intent = (aiAnalysisDTO != null)
@@ -76,7 +97,7 @@ public class MessageService {
         return switch (intent) {
             case REGISTER_TRANSACTION -> handleRegister(aiAnalysisDTO, conversation, userMessage);
             case QUERY_EXTRACT -> handleExtract(aiAnalysisDTO, conversation, userMessage);
-            default -> handleUnknown(conversation, userMessage);
+            default -> handleUnknown(conversation, userMessage, aiFailed);
         };
     }
 
@@ -98,7 +119,7 @@ public class MessageService {
 
         validateOwnership(conversation);
 
-        Message message = messageRepository.findById(messageId)
+        Message message = messageRepository.findByIdAndConversationId(messageId, conversationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Message not found."));
 
         return new ResponseMessageDTO(message);
@@ -110,8 +131,9 @@ public class MessageService {
 
         validateOwnership(conversation);
 
-        Message message = messageRepository.findById(messageId)
+        Message message = messageRepository.findByIdAndConversationId(messageId, conversationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Message not found."));
+
         messageRepository.delete(message);
     }
 
@@ -122,7 +144,7 @@ public class MessageService {
 
         validateOwnership(conversation);
 
-        Message message = messageRepository.findById(messageId)
+        Message message = messageRepository.findByIdAndConversationId(messageId, conversationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Message not found."));
 
         // Só o usuário pode editar suas próprias mensagens — não a do assistente
@@ -135,6 +157,8 @@ public class MessageService {
 
         return new ResponseMessageDTO(updated);
     }
+
+//    =============== Métodos auxiliares privados ===============
 
     // Este método converte o DTO retornado pela AI em um objeto ParsedData, que é usado para criar a transação
     private TransactionParser.ParsedData toParsedData(AiMessageAnalysisDTO ai){
@@ -191,6 +215,44 @@ public class MessageService {
         }
     }
 
+    // Fallback: só é chamado quando a chamada ao Gemini FALHA (Optional.empty).
+    // Devolve o mesmo tipo que a IA devolveria, para reaproveitar handleRegister/handleExtract.
+    private AiMessageAnalysisDTO analyzeWithFallback(String content) {
+
+        // 1. Parece um registro? ("gastei 50 uber")
+        TransactionParser.ParsedData parsed = TransactionParser.parse(content);
+        if (parsed != null) {
+            return new AiMessageAnalysisDTO(
+                    "REGISTER_TRANSACTION",
+                    parsed.amount(),
+                    parsed.description(),
+                    parsed.type().name(),
+                    parsed.category().name(),
+                    parsed.paymentMethod() != null ? parsed.paymentMethod().name() : null,
+                    parsed.transactionDate().toString(),
+                    null, null, null, null, null   // filtros de extrato: não se aplicam
+            );
+        }
+
+        // 2. Parece um pedido de extrato? (sem filtros: o handleExtract aplica os 30 dias padrão)
+        if (MessageIntentParser.isExtractRequest(content)) {
+            TransactionParser.ExtractFilters f = TransactionParser.parseExtractFilters(content);
+
+            return new AiMessageAnalysisDTO(
+                    "QUERY_EXTRACT",
+                    null, null, null, null, null, null,   // campos de registro: não se aplicam
+                    f.startDate() != null ? f.startDate().toString() : null,
+                    f.endDate() != null ? f.endDate().toString() : null,
+                    f.category() != null ? f.category().name() : null,
+                    f.type() != null ? f.type().name() : null,
+                    f.paymentMethod() != null ? f.paymentMethod().name() : null
+            );
+        }
+
+        // 3. Nem o RegEx entendeu
+        return null;
+    }
+
     // ********* CASO 1: usuário quer registrar transação *********
     private MessageInteractionDTO handleRegister(AiMessageAnalysisDTO aiAnalysisDTO, Conversation conversation, Message userMessage){
 
@@ -212,10 +274,10 @@ public class MessageService {
         ResponseTransactionDTO saved = transactionService.registerTransaction(newTransDTO);
 
         // Monta a resposta do assistente
-        String tipo = parsed.type() == TypeTransaction.EXPENSE ? "despesa" : "receita";
+        String type = parsed.type() == TypeTransaction.EXPENSE ? "despesa" : "receita";
         String responseText = String.format(
                 "Registrado! Nova %s de R$ %s em '%s'.",
-                tipo, parsed.amount(), parsed.description()
+                type, parsed.amount(), parsed.description()
         );
 
         Message systemMessage = new Message(responseText, Sender.ASSISTANT, conversation);
@@ -270,12 +332,12 @@ public class MessageService {
     }
 
     // ********* CASO 3: mensagem não reconhecida *********
-    private MessageInteractionDTO handleUnknown(
-            Conversation conversation, Message userMessage) {
+    private MessageInteractionDTO handleUnknown(Conversation conversation, Message userMessage, boolean aiFailed) {
 
-        String responseText = "Não entendi esse comando. " +
-                "Exemplos do que posso fazer: " +
-                "'Gastei 50 uber', 'Ganhei 1500 salário', 'Ver meu extrato'.";
+        String responseText = aiFailed
+                ? "Estou com uma instabilidade aqui do meu lado e não consegui processar sua mensagem. " +
+                "Não foi você! Enquanto isso, escreva de forma mais direta:" + USAGE_EXAMPLES
+                : "Não entendi esse comando. Veja o que eu sei fazer:" + USAGE_EXAMPLES;
 
         Message systemMessage = new Message(responseText, Sender.ASSISTANT, conversation);
         systemMessage = messageRepository.saveAndFlush(systemMessage);
